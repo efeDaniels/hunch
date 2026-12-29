@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/efeDaniels/hunch/internal/history"
 )
@@ -60,7 +61,7 @@ func suggest(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, cmd := range history.Match(entries, prefix, *limit) {
+	for _, cmd := range history.Match(entries, prefix, *limit, time.Now()) {
 		// One suggestion per line, so a multi-line command is shown on one.
 		fmt.Println(strings.ReplaceAll(cmd, "\n", `\n`))
 	}

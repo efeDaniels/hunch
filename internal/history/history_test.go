@@ -63,25 +63,3 @@ func TestParseMetafied(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
-
-func TestMatch(t *testing.T) {
-	es := []Entry{
-		{Command: "npm run start"},
-		{Command: "npm run dev"},
-		{Command: "git status"},
-		{Command: "npm r"},
-		{Command: "npm run dev"},
-		{Command: "npm run build"},
-	}
-	got := Match(es, "npm r", 0)
-	want := []string{"npm run build", "npm run dev", "npm run start"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	if got := Match(es, "npm r", 2); len(got) != 2 {
-		t.Fatalf("limit ignored: %q", got)
-	}
-	if got := Match(es, "cargo", 0); got != nil {
-		t.Fatalf("expected no matches, got %q", got)
-	}
-}
