@@ -16,7 +16,8 @@ import (
 type Entry struct {
 	Command string
 	// When is the zero time if the file has no timestamps
-	// (zsh writes them only with EXTENDED_HISTORY or SHARE_HISTORY).
+	// (zsh keeps them only with EXTENDED_HISTORY: SHARE_HISTORY writes them
+	// too, but they are gone when the shell exits and saves the file again).
 	When time.Time
 }
 

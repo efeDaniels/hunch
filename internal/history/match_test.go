@@ -1,10 +1,13 @@
 package history
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/efeDaniels/hunch/internal/dirlog"
 )
 
 var now = time.Unix(1_800_000_000, 0)
@@ -45,15 +48,15 @@ func TestMatch(t *testing.T) {
 		{Command: "npm run dev"},
 		{Command: "npm run build"},
 	}
-	got := Match(es, "npm r", 0, now)
+	got := Match(es, "npm r", 0, now, nil)
 	want := []string{"npm run dev", "npm run build", "npm run start"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if got := Match(es, "npm r", 2, now); !reflect.DeepEqual(got, want[:2]) {
+	if got := Match(es, "npm r", 2, now, nil); !reflect.DeepEqual(got, want[:2]) {
 		t.Fatalf("limit 2: got %q, want %q", got, want[:2])
 	}
-	if got := Match(es, "cargo", 0, now); got != nil {
+	if got := Match(es, "cargo", 0, now, nil); got != nil {
 		t.Fatalf("expected no matches, got %q", got)
 	}
 }
@@ -117,7 +120,7 @@ func TestMatchRanking(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Match(tt.entries, "go ", 0, now); !reflect.DeepEqual(got, tt.want) {
+			if got := Match(tt.entries, "go ", 0, now, nil); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
@@ -127,7 +130,55 @@ func TestMatchRanking(t *testing.T) {
 // The limit has to apply after ranking, not to the most recent matches.
 func TestMatchLimitKeepsBest(t *testing.T) {
 	es := join(ran("go test", 5, 2), ran("go vet", 1, 0), ran("go build", 1, 0))
-	if got := Match(es, "go ", 1, now); !reflect.DeepEqual(got, []string{"go test"}) {
+	if got := Match(es, "go ", 1, now, nil); !reflect.DeepEqual(got, []string{"go test"}) {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestMatchPrefersCurrentDirectory(t *testing.T) {
+	log, api, web := filepath.Join(t.TempDir(), "dirs"), t.TempDir(), t.TempDir()
+	var es []Entry
+	run := func(cmd, dir string, n int, days float64) {
+		for _, e := range ran(cmd, n, days) {
+			es = append(es, e)
+			if err := dirlog.Record(log, dir, cmd, e.When); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run("npm run old", api, 3, 60)
+	run("npm run dev", web, 20, 1)
+	run("npm run start", api, 3, 1)
+	run("npm run lint", web, 1, 0)
+
+	for _, tt := range []struct {
+		name, dir string
+		want      []string
+	}{
+		{"few runs here beat many elsewhere, old ones do not", api,
+			[]string{"npm run start", "npm run dev", "npm run lint", "npm run old"}},
+		{"the other project", web,
+			[]string{"npm run dev", "npm run lint", "npm run start", "npm run old"}},
+		{"nothing run here", t.TempDir(),
+			[]string{"npm run dev", "npm run start", "npm run lint", "npm run old"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			here, err := dirlog.Load(log, tt.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := Match(es, "npm r", 0, now, here); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	// What was run here but is not in the history is not suggested.
+	here, err := dirlog.Load(log, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Match(ran("npm run dev", 1, 0), "npm r", 0, now, here); !reflect.DeepEqual(got, []string{"npm run dev"}) {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -138,6 +189,6 @@ func BenchmarkMatch(b *testing.B) {
 		b.Fatal(err)
 	}
 	for range b.N {
-		Match(es, "npm r", 10, now)
+		Match(es, "npm r", 10, now, nil)
 	}
 }
